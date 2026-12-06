@@ -210,9 +210,15 @@ const ro=new ResizeObserver(draw);ro.observe(fig);
 /* ---------- live microphone ---------- */
 $('listen').addEventListener('click',async()=>{
  if(listening){stopListen();return}
- stopTone();ensureAC();
- try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
- catch(e){status('Live microphone is blocked here. Use “Record a tap” instead — it works the same way.');return}
+ stopTone();
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('This browser view has no microphone access (often an in-app browser). Open the link in Safari itself, or use “Record a tap”.');return}
+ status('Asking for the microphone…',true);
+ const gp=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+ ensureAC();
+ try{stream=await gp}
+ catch(e){const n=e&&e.name||'Error';
+  status(n==='NotAllowedError'?'Microphone was denied (NotAllowedError). In Safari tap “aA” → Website Settings → Microphone → Allow, then reload. Also check Settings → Safari → Microphone.':
+   n==='NotFoundError'?'No microphone found (NotFoundError).':`Microphone failed: ${n}. Use “Record a tap” instead.`);return}
  const src=ac.createMediaStreamSource(stream);an=ac.createAnalyser();an.fftSize=32768;an.smoothingTimeConstant=0;src.connect(an);
  listening=true;armed=true;noise=0.003;$('listen').textContent='Stop listening';status('Listening… tap the object once.',true);loop();
 });
