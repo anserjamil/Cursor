@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Resonance Finder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: precise, calm lab instrument you hold in one hand.
+   IDEA: a tuning-fork bench analyser: strike, read the ring, play it back.
+   PICTURE: a big live spectrum with the ringing peaks marked, frequency readout large.
+   COLOUR and TYPE: deep ink-teal field, white trace, coral accent; Sora numerals + Inter.
+   LAYOUT: one column; readout, spectrum, controls; phone first. */
+:root{color-scheme:light dark;--bg:light-dark(#eef4f3,#0b1a1c);--panel:light-dark(#ffffff,#102629);--ink:light-dark(#0b1a1c,#e9f3f1);--mute:light-dark(#4f6664,#8fa9a5);--line:light-dark(#cfdedb,#20403f);--acc:#ff6b4a;--trace:light-dark(#0b6e6a,#7fe3d6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:Sora,Inter,sans-serif}
+.wrap{max-width:860px;margin:0 auto;padding:clamp(18px,4vw,40px) max(4vw,14px)}
+button,input,select{font:inherit}
+button{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 16px;font-weight:600;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top h1{font-size:clamp(30px,6vw,44px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+.top p{margin:0;color:var(--mute);max-width:60ch}
+.read{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;margin:22px 0 10px}
+.big{font-size:clamp(48px,14vw,96px);font-weight:700;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.big small{font-size:.35em;font-weight:600;color:var(--mute);margin-left:6px}
+.meta{color:var(--mute);font-size:15px}
+.meta b{color:var(--ink)}
+#status{font-size:15px;color:var(--mute);min-height:1.5em}
+#status.live{color:var(--acc)}
+</style>
+<header class="top">
+  <h1>Resonance finder</h1>
+  <p>Tap an object near your iPhone's microphone. The app listens to the ring, finds the frequencies it vibrates at most strongly, then plays them back so the object can sing along.</p>
+</header>
+<div class="read" aria-live="polite">
+  <div class="big" id="hz">—<small>Hz</small></div>
+  <div class="meta" id="meta">No measurement yet</div>
+</div>
+<div id="status">Ready.</div>
+
+<style>
+.fig{position:relative;height:clamp(220px,42vw,340px);background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden;margin:14px 0 18px}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.leg{position:absolute;left:14px;top:10px;font-size:13px;color:var(--mute);pointer-events:none}
+</style>
+<div class="fig" id="fig"><canvas id="cv" aria-label="Frequency spectrum"></canvas><div class="leg" id="leg">Spectrum, 30 Hz – 12 kHz (log scale)</div></div>
+
+<style>
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:16px}
+.card h2{font-size:20px;margin:0 0 4px}
+.card p.h{margin:0 0 12px;color:var(--mute);font-size:15px}
+.file{position:relative;overflow:hidden;display:inline-flex;align-items:center}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.peaks{display:grid;gap:8px;margin-top:12px}
+.pk{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer;background:transparent;text-align:left;min-height:52px;color:var(--ink);font-weight:500}
+.pk.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.pk .f{font-family:Sora;font-weight:700;font-size:20px;white-space:nowrap}
+.pk .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.pk .bar i{display:block;height:100%;background:var(--trace)}
+.pk .q{font-size:13px;color:var(--mute);white-space:nowrap}
+.empty{color:var(--mute);font-size:15px;padding:6px 0}
+</style>
+<section class="card">
+  <h2>1 · Measure</h2>
+  <p class="h">Hold the object lightly (or rest it on something soft), put the phone close, start listening, then give it one firm tap. Wine glasses, bowls, pans, metal rods and bottles work best.</p>
+  <div class="row">
+    <label class="file"><button type="button" class="pri" tabindex="-1">Record a tap</button><input id="camIn" type="file" accept="video/*" capture="environment" aria-label="Record a tap"></label>
+    <label class="file"><button type="button" tabindex="-1">Analyze a recording</button><input id="fileIn" type="file" accept="audio/*,video/*" aria-label="Analyze a recording"></label>
+    <button id="listen">Live listening</button>
+  </div>
+  <p class="h" style="margin:10px 0 0">Record a tap: the camera opens; press record, tap the object once, let it ring 2 seconds, stop, then choose “Use Video”. Live listening only works when this page is hosted on https in Safari.</p>
+  <div class="peaks" id="peaks"><div class="empty">Strongest resonances will appear here. Tap one to select it.</div></div>
+</section>
+
+<style>
+.ctl{display:grid;gap:14px;margin-top:6px}
+.ctl label{display:grid;grid-template-columns:7.5em minmax(0,1fr) 5.5em;gap:10px;align-items:center;font-size:15px}
+.ctl output{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+input[type=number]{width:100%;font-size:16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px}
+@media(max-width:520px){.ctl label{grid-template-columns:1fr auto}.ctl label input{grid-column:1/-1;grid-row:2}}
+</style>
+<section class="card">
+  <h2>2 · Regenerate</h2>
+  <p class="h">Play the selected frequency, then fine-tune or sweep slowly around it while touching the object: where it buzzes hardest is its sweet spot. Turn the ringer switch on — iPhone silences web audio in silent mode.</p>
+  <div class="row">
+    <button class="pri" id="play" disabled>Play tone</button>
+    <button id="sweep" disabled>Sweep ±1 semitone</button>
+    <button id="nd">−0.5 Hz</button><button id="nu">+0.5 Hz</button>
+  </div>
+  <div class="ctl">
+    <label>Base freq <input type="number" id="base" min="20" max="20000" step="0.1" placeholder="e.g. 640"><output>Hz</output></label>
+    <label>Fine tune <input type="range" id="fine" min="-100" max="100" step="1" value="0"><output id="fineO">0 cents</output></label>
+    <label>Volume <input type="range" id="vol" min="0" max="100" value="60"><output id="volO">60%</output></label>
+    <label>Playing <span></span><output id="nowO">—</output></label>
+  </div>
+</section>
+
+<style>
+.note{font-size:14px;color:var(--mute);line-height:1.5}
+.note summary{cursor:pointer;color:var(--ink);font-weight:600;min-height:44px;display:flex;align-items:center}
+</style>
+<details class="note card">
+  <summary>Tips and limits</summary>
+  <p>Live microphone access needs the page to be served over https (for example GitHub Pages or Netlify Drop) and opened in Safari. Inside the Claude app the live microphone is blocked, so use <b>Record a tap</b> (the iPhone camera records the sound) or <b>Analyze a recording</b> for a Voice Memo.</p>
+  <p>The tap excites every mode at once; the list shows the ones that ring longest and loudest. "Q" estimates sharpness: higher Q means a narrower, more sensitive resonance, so fine-tuning matters more.</p>
+  <p>A phone speaker is small. Thin glasses and light metal will audibly respond; heavy objects will barely move. Keep volume moderate near your ears, and never try to break glass.</p>
+</details>
+
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const cv=$('cv'),fig=$('fig'),ctx2=cv.getContext('2d');
+const FMIN=30,FMAX=12000;
+let ac=null,stream=null,an=null,listening=false,raf=0,noise=0.003,armed=true;
+let spec=null,specSr=48000,specN=0,peaks=[],sel=-1,liveDb=null;
+let osc=null,gain=null,sweeping=false,sweepT0=0;
+
+function ensureAC(){if(!ac){const C=window.AudioContext||window.webkitAudioContext;ac=new C()}if(ac.state!=='running')ac.resume();return ac}
+function status(t,live){$('status').textContent=t;$('status').classList.toggle('live',!!live)}
+
+/* ---------- FFT ---------- */
+function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+ for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<len/2;k++){const p=i+k,q=p+len/2,tr=re[q]*cr-im[q]*ci,ti=re[q]*ci+im[q]*cr;re[q]=re[p]-tr;im[q]=im[p]-ti;re[p]+=tr;im[p]+=ti;const nc=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=nc}}}}
+
+function analyze(x,sr){
+ let mi=0,mv=0;for(let i=0;i<x.length;i++){const v=Math.abs(x[i]);if(v>mv){mv=v;mi=i}}
+ if(mv<0.005){status('That was too quiet — tap harder or move the phone closer.');return}
+ const start=Math.min(x.length-1,mi+Math.round(sr*0.015));
+ const len=Math.min(x.length-start,Math.round(sr*1.2));
+ if(len<sr*0.05){status('Recording ends too soon after the tap. Let it ring before stopping.');return}
+ const N=65536,re=new Float64Array(N),im=new Float64Array(N);
+ for(let i=0;i<len;i++)re[i]=x[start+i]*(0.5-0.5*Math.cos(2*Math.PI*i/(len-1)));
+ fft(re,im);
+ const db=new Float32Array(N/2);for(let i=0;i<N/2;i++)db[i]=10*Math.log10(re[i]*re[i]+im[i]*im[i]+1e-20);
+ spec=db;specSr=sr;specN=N;findPeaks();render();draw();
+}
+
+function findPeaks(){
+ const bw=specSr/specN,lo=Math.ceil(FMIN/bw),hi=Math.min(spec.length-2,Math.floor(FMAX/bw));
+ const vals=Array.from(spec.slice(lo,hi)).sort((a,b)=>a-b),med=vals[vals.length>>1],top=vals[vals.length-1];
+ const floor=Math.max(med+15,top-40),c=[];
+ const w=Math.max(2,Math.round(3/bw));
+ for(let i=lo+w;i<hi-w;i++){const v=spec[i];if(v<floor)continue;let ok=true;for(let k=1;k<=w&&ok;k++)if(spec[i-k]>v||spec[i+k]>=v)ok=false;if(!ok)continue;
+  const a=spec[i-1],b=spec[i+1],d=(a-b)/(2*(a-2*v+b)||1),f=(i+(isFinite(d)?d:0))*bw;
+  let l=i,r=i;while(l>lo&&spec[l]>v-3)l--;while(r<hi&&spec[r]>v-3)r++;
+  c.push({f,db:v,q:f/Math.max(bw,(r-l)*bw)})}
+ c.sort((a,b)=>b.db-a.db);peaks=[];
+ for(const p of c){if(peaks.every(o=>Math.abs(Math.log2(o.f/p.f))>0.04))peaks.push(p);if(peaks.length>=5)break}
+ sel=peaks.length?0:-1;
+ if(!peaks.length)status('No clear ring found. Try a harder tap on a more resonant object.');
+ else status(`Found ${peaks.length} resonance${peaks.length>1?'s':''}. Strongest selected.`);
+ if(sel>=0)choose(0);
+}
+
+function render(){
+ const el=$('peaks');
+ if(!peaks.length){el.innerHTML='<div class="empty">No clear resonances yet.</div>';return}
+ const mx=peaks[0].db,mn=mx-40;
+ el.innerHTML=peaks.map((p,i)=>`<button class="pk${i===sel?' on':''}" data-i="${i}"><span class="f">${p.f.toFixed(1)} Hz</span><span class="bar"><i style="width:${Math.max(4,Math.min(100,(p.db-mn)/(mx-mn)*100)).toFixed(0)}%"></i></span><span class="q">Q ≈ ${Math.round(p.q)}${i===0?' · strongest':''}</span></button>`).join('');
+}
+$('peaks').addEventListener('click',e=>{const b=e.target.closest('.pk');if(b)choose(+b.dataset.i)});
+
+function choose(i){
+ sel=i;const p=peaks[i];
+ $('hz').innerHTML=`${p.f.toFixed(1)}<small>Hz</small>`;
+ $('meta').innerHTML=`Note <b>${noteName(p.f)}</b> · Q ≈ <b>${Math.round(p.q)}</b> · ${i===0?'strongest mode':'mode '+(i+1)}`;
+ $('base').value=p.f.toFixed(1);$('fine').value=0;updFine();
+ document.querySelectorAll('.pk').forEach((b,k)=>b.classList.toggle('on',k===i));
+ $('play').disabled=false;$('sweep').disabled=false;draw();
+}
+function noteName(f){const n=Math.round(12*Math.log2(f/440))+69,c=Math.round(100*(12*Math.log2(f/440)+69-n));return ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][((n%12)+12)%12]+(Math.floor(n/12)-1)+(c?` ${c>0?'+':''}${c}¢`:'')}
+
+/* ---------- drawing ---------- */
+function xOf(f,W){return W*Math.log(f/FMIN)/Math.log(FMAX/FMIN)}
+function draw(){
+ const r=fig.getBoundingClientRect(),dpr=devicePixelRatio||1,W=r.width,H=r.height;
+ if(cv.width!==Math.round(W*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
+ const c=ctx2;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
+ const cs=getComputedStyle(document.body),line=cs.getPropertyValue('--line'),mute=cs.getPropertyValue('--mute'),tr=cs.getPropertyValue('--trace');
+ const pad=36,ph=H-pad-24;
+ c.font='12px Inter,sans-serif';c.fillStyle=mute;c.strokeStyle=line;c.lineWidth=1;
+ const ticks=W<520?[100,1000,10000]:[50,100,200,500,1000,2000,5000,10000];
+ for(const t of ticks){const x=xOf(t,W);c.beginPath();c.moveTo(x,30);c.lineTo(x,H-pad+4);c.stroke();c.fillText(t>=1000?t/1000+'k':t,x+3,H-pad+18)}
+ const plot=(db,sr,N,col,lw,ref)=>{const bw=sr/N;c.beginPath();c.strokeStyle=col;c.lineWidth=lw;let first=true;
+  for(let px=0;px<W;px+=1){const f0=FMIN*Math.pow(FMAX/FMIN,px/W),f1=FMIN*Math.pow(FMAX/FMIN,(px+1)/W);let i0=Math.floor(f0/bw),i1=Math.max(i0+1,Math.ceil(f1/bw)),m=-200;for(let i=i0;i<i1&&i<db.length;i++)if(db[i]>m)m=db[i];
+   const y=24+ph*(1-Math.max(0,Math.min(1,(m-(ref-60))/60)));first?c.moveTo(px,y):c.lineTo(px,y);first=false}c.stroke()};
+ if(liveDb&&listening)plot(liveDb,ac.sampleRate,an.fftSize,mute,1,-20);
+ if(spec){const ref=peaks.length?peaks[0].db+4:Math.max(...spec);plot(spec,specSr,specN,tr,1.6,ref);
+  peaks.forEach((p,i)=>{const x=xOf(p.f,W);c.strokeStyle=i===sel?'#ff6b4a':mute;c.lineWidth=i===sel?2:1;c.setLineDash(i===sel?[]:[3,3]);c.beginPath();c.moveTo(x,28);c.lineTo(x,H-pad);c.stroke();c.setLineDash([]);
+   if(i===sel){c.fillStyle='#ff6b4a';c.font='600 13px Inter,sans-serif';const t=p.f.toFixed(1)+' Hz',tw=c.measureText(t).width;c.fillText(t,Math.min(W-tw-6,x+6),44)}})}
+ if(osc){const x=xOf(curFreq(),W);c.fillStyle='#ff6b4a';c.beginPath();c.arc(x,H-pad,5,0,7);c.fill()}
+}
+const ro=new ResizeObserver(draw);ro.observe(fig);
+
+/* ---------- live microphone ---------- */
+$('listen').addEventListener('click',async()=>{
+ if(listening){stopListen();return}
+ stopTone();ensureAC();
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+ catch(e){status('Live microphone is blocked here. Use “Record a tap” instead — it works the same way.');return}
+ const src=ac.createMediaStreamSource(stream);an=ac.createAnalyser();an.fftSize=32768;an.smoothingTimeConstant=0;src.connect(an);
+ listening=true;armed=true;noise=0.003;$('listen').textContent='Stop listening';status('Listening… tap the object once.',true);loop();
+});
+function stopListen(){listening=false;cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('listen').textContent='Live listening';draw()}
+const tbuf=new Float32Array(32768);
+function loop(){
+ if(!listening)return;
+ an.getFloatTimeDomainData(tbuf);let s=0;for(let i=tbuf.length-2048;i<tbuf.length;i++)s+=tbuf[i]*tbuf[i];const rms=Math.sqrt(s/2048);
+ if(!liveDb)liveDb=new Float32Array(an.frequencyBinCount);an.getFloatFrequencyData(liveDb);
+ if(armed&&rms>Math.max(0.02,noise*8)){armed=false;status('Got it — listening to the ring…',true);
+  setTimeout(()=>{an.getFloatTimeDomainData(tbuf);analyze(tbuf.slice(),ac.sampleRate);setTimeout(()=>{armed=true;if(listening)status('Listening… tap again to re-measure.',true)},900)},600)}
+ else if(armed)noise=noise*0.98+rms*0.02;
+ draw();raf=requestAnimationFrame(loop);
+}
+
+/* ---------- recording file ---------- */
+async function onFile(e){
+ const f=e.target.files[0];if(!f)return;stopListen();ensureAC();status('Decoding recording…');
+ try{const buf=await f.arrayBuffer();const ab=await new Promise((res,rej)=>{const p=ac.decodeAudioData(buf,res,rej);if(p&&p.catch)p.catch(rej)});
+  const x=new Float32Array(ab.length);for(let ch=0;ch<ab.numberOfChannels;ch++){const d=ab.getChannelData(ch);for(let i=0;i<d.length;i++)x[i]+=d[i]/ab.numberOfChannels}
+  analyze(x,ab.sampleRate)}
+ catch(err){status('Could not read that file. Try an .m4a, .mp3, .wav or a video clip.')}
+ e.target.value='';
+}
+$('fileIn').addEventListener('change',onFile);$('camIn').addEventListener('change',onFile);
+
+/* ---------- tone generator ---------- */
+function baseF(){const v=parseFloat($('base').value);return isFinite(v)&&v>=20?Math.min(v,20000):0}
+function curFreq(){return baseF()*Math.pow(2,(+$('fine').value)/1200)}
+function updFine(){const c=+$('fine').value;$('fineO').textContent=`${c>0?'+':''}${c} cents`;const f=curFreq();$('nowO').textContent=f?f.toFixed(2)+' Hz':'—';$('play').disabled=!f;$('sweep').disabled=!f;if(osc&&f)osc.frequency.setTargetAtTime(f,ac.currentTime,0.02);draw()}
+function vol(){const v=$('vol').value/100;return v*v*0.9}
+function startTone(){const f=curFreq();if(!f)return;stopListen();ensureAC();
+ osc=ac.createOscillator();osc.type='sine';osc.frequency.value=f;gain=ac.createGain();gain.gain.value=0;gain.gain.setTargetAtTime(vol(),ac.currentTime,0.05);osc.connect(gain).connect(ac.destination);osc.start();
+ $('play').textContent='Stop tone';status('Playing — hold the object near the speaker.',true);draw()}
+function stopTone(){if(!osc)return;const o=osc;gain.gain.setTargetAtTime(0,ac.currentTime,0.04);setTimeout(()=>o.stop(),200);osc=null;sweeping=false;$('sweep').textContent='Sweep ±1 semitone';$('play').textContent='Play tone';draw()}
+$('play').addEventListener('click',()=>{osc?stopTone():startTone()});
+$('sweep').addEventListener('click',()=>{if(sweeping){sweeping=false;$('sweep').textContent='Sweep ±1 semitone';status('Sweep stopped — fine tune is held where you are.',true);return}
+ if(!osc)startTone();sweeping=true;sweepT0=performance.now();$('sweep').textContent='Stop sweep';status('Sweeping slowly — stop when the object buzzes most.',true);sweepStep()});
+function sweepStep(){if(!sweeping||!osc)return;const t=((performance.now()-sweepT0)/12000)%1,tri=t<.5?t*4-1:3-t*4;$('fine').value=Math.round(tri*100);updFine();requestAnimationFrame(sweepStep)}
+$('fine').addEventListener('input',()=>{sweeping=false;$('sweep').textContent='Sweep ±1 semitone';updFine()});
+$('base').addEventListener('input',()=>{$('fine').value=0;updFine()});
+$('vol').addEventListener('input',()=>{$('volO').textContent=$('vol').value+'%';if(gain)gain.gain.setTargetAtTime(vol(),ac.currentTime,0.03)});
+const nudge=d=>{const b=baseF();if(!b)return;$('base').value=(curFreq()+d).toFixed(1);$('fine').value=0;updFine()};
+$('nd').addEventListener('click',()=>nudge(-0.5));$('nu').addEventListener('click',()=>nudge(0.5));
+draw();
+}
+</script>
+</body>
+</html>
